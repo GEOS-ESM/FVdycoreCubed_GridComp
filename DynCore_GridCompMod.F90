@@ -19,6 +19,7 @@
 
    use ESMF                ! ESMF base class
    use MAPL                ! GEOS base class
+   use GEOS_ConfigMod, only: config_of, CFG_KROK
    use m_set_eta,       only: set_eta
 
 ! FV Specific Module
@@ -1150,6 +1151,126 @@ contains
      call MAPL_AddExportSpec(GC,                             &
         SHORT_NAME = 'DTDT_RAY',                                  &
         LONG_NAME  = 'air_temperature_tendency_due_to_Rayleigh_friction',        &
+        UNITS      = 'K s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DTDTRMP',                                  &
+        LONG_NAME  = 'air_temperature_tendency_due_to_vertical_remap',        &
+        UNITS      = 'K s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPERRT',                                  &
+        LONG_NAME  = 'air_temperature_remap_minus_first_order_remap',        &
+        UNITS      = 'K',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'STRPPRE',                                  &
+        LONG_NAME  = 'layer_scale_temperature_departure_before_vertical_remap',        &
+        UNITS      = 'K',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'STRPPOST',                                  &
+        LONG_NAME  = 'layer_scale_temperature_departure_after_vertical_remap',        &
+        UNITS      = 'K',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPLIM',                                  &
+        LONG_NAME  = 'fraction_of_vertical_remap_calls_with_limiter_active',        &
+        UNITS      = '1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DUDTRMP',                                  &
+        LONG_NAME  = 'eastward_wind_tendency_due_to_vertical_remap',        &
+        UNITS      = 'm s-2',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DVDTRMP',                                  &
+        LONG_NAME  = 'northward_wind_tendency_due_to_vertical_remap',        &
+        UNITS      = 'm s-2',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPERRU',                                  &
+        LONG_NAME  = 'eastward_wind_remap_minus_first_order_remap',        &
+        UNITS      = 'm s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPERRV',                                  &
+        LONG_NAME  = 'northward_wind_remap_minus_first_order_remap',        &
+        UNITS      = 'm s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPCONSD',                                  &
+        LONG_NAME  = 'relative_change_of_column_sum_delp_T_in_vertical_remap',        &
+        UNITS      = '1',                                  &
+        DIMS       = MAPL_DimsHorzOnly,                           &
+        RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'RMPCONSL',                                  &
+        LONG_NAME  = 'relative_change_of_column_sum_dlnp_T_in_vertical_remap',        &
+        UNITS      = '1',                                  &
+        DIMS       = MAPL_DimsHorzOnly,                           &
+        RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DTDTGAPN',                                  &
+        LONG_NAME  = 'air_temperature_change_between_remaps_after_a_non_final_remap',        &
+        UNITS      = 'K s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DTDTGAPL',                                  &
+        LONG_NAME  = 'air_temperature_change_between_remaps_after_the_last_remap_of_a_step',        &
+        UNITS      = 'K s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DTDTGTHN',                                  &
+        LONG_NAME  = 'temperature_equivalent_change_of_scaled_potential_temperature_after_a_non_final_remap',        &
+        UNITS      = 'K s-1',                                  &
+        DIMS       = MAPL_DimsHorzVert,                           &
+        VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
+     VERIFY_(STATUS)
+
+     call MAPL_AddExportSpec(GC,                             &
+        SHORT_NAME = 'DTDTGTHL',                                  &
+        LONG_NAME  = 'temperature_equivalent_change_of_scaled_potential_temperature_after_the_last_remap',        &
         UNITS      = 'K s-1',                                  &
         DIMS       = MAPL_DimsHorzVert,                           &
         VLOCATION  = MAPL_VLocationCenter,             RC=STATUS  )
@@ -5142,7 +5263,7 @@ subroutine Run(gc, import, export, clock, rc)
       enddo
 
                    HGT_SURFACE = 50.0
-   if (km .eq. 72) HGT_SURFACE =  0.0
+   if (config_of(MAPL, 'SFC', km) /= CFG_KROK) HGT_SURFACE =  0.0
    call MAPL_GetResource ( MAPL, HGT_SURFACE, Label="HGT_SURFACE:", DEFAULT=HGT_SURFACE, RC=STATUS)
    VERIFY_(STATUS)
    if ( HGT_SURFACE .gt. 0.0 ) then
