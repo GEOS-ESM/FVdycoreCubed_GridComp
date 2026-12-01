@@ -9,6 +9,7 @@ module FV_StateMod
 #if defined( MAPL_MODE )
    use ESMF                ! ESMF base class
    use MAPL                ! MAPL base class
+   use GEOS_ConfigMod, only: jason_on, lugh_on
 #endif
 
    use MAPL_ConstantsMod, only: MAPL_CP, MAPL_RGAS, MAPL_RVAP, MAPL_GRAV, MAPL_RADIUS, &
@@ -666,7 +667,7 @@ contains
       endif
       FV_Atm(1)%flagstruct%d2_bg = 0.0  ! 2nd order Divg Damping coef
       FV_Atm(1)%flagstruct%d_ext = 0.0  ! External damping
-      if (FV_Atm(1)%flagstruct%npz == 72) then
+      if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) then
          ! Local Richardson-number turbulent mixing
           FV_Atm(1)%flagstruct%fv_sg_adj = DT*4
          ! Sponge layer
@@ -710,7 +711,14 @@ contains
          FV_Atm(1)%flagstruct%d_con = 0.
       else
        ! Non-Monotonic advection schemes
-         if (FV_Atm(1)%flagstruct%npz == 72) then
+         if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) then
+            FV_Atm(1)%flagstruct%hydrostatic = .true.
+            FV_Atm(1)%flagstruct%hord_mt =  5
+            FV_Atm(1)%flagstruct%hord_vt =  6
+            FV_Atm(1)%flagstruct%hord_tm =  6
+            FV_Atm(1)%flagstruct%hord_dp = -6
+         else if (lugh_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz) .and. FV_Atm(1)%flagstruct%stretch_fac <= 1.0 .and. FV_Atm(1)%flagstruct%npx <= 720) then
+           ! LUGH: hydrostatic with the KROK advection schemes, unless the grid is stretched or finer than C720
             FV_Atm(1)%flagstruct%hydrostatic = .true.
             FV_Atm(1)%flagstruct%hord_mt =  5
             FV_Atm(1)%flagstruct%hord_vt =  6
@@ -1730,7 +1738,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
      call rmd_config(rmd_flag, rmd_nd, rmd_ps, rmd_ij, trim(rmd_dir), rmd_st)
      ! Default: the remap fix is on except at 72 levels (L72 keeps the original remap, zero-diff)
      rmd_fix_def = 3
-     if (FV_Atm(1)%flagstruct%npz == 72) rmd_fix_def = 0
+     if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) rmd_fix_def = 0
      call MAPL_GetResource(MAPL, rmd_fix,  'REMAP_FIX:',               default=rmd_fix_def, RC=STATUS); VERIFY_(STATUS)
      if (MAPL_AM_I_ROOT()) print *, 'REMAP_FIX = ', rmd_fix
      rmd_cfg_done = .true.
