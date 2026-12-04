@@ -19,7 +19,7 @@
 
    use ESMF                ! ESMF base class
    use MAPL                ! GEOS base class
-   use GEOS_ConfigMod, only: config_of, lugh_on, CFG_KROK
+   use GEOS_ConfigMod, only: config_of, CFG_KROK
    use m_set_eta,       only: set_eta
 
 ! FV Specific Module
@@ -4637,8 +4637,7 @@ subroutine Run(gc, import, export, clock, rc)
 ! ------------------------------------------------
 
     if ((.not. ADIABATIC) .and. (STATE%GRID%NQ > 0)) then
-      if ( lugh_on(MAPL, 'DYN', km) ) then
-      ! LUGH: round-off level negative water vapor (|qv| < 1e-10 kg/kg, seen e.g. over high Antarctic terrain) is clipped to zero;
+      ! Round-off level negative water vapor (|qv| < 1e-10 kg/kg, seen e.g. over high Antarctic terrain) is clipped to zero;
       ! anything larger, and NaN, still stops the run below.
       if ( qqq%is_r4 ) then
          if (size(qv)==size(qqq%content_r4)) then
@@ -4663,13 +4662,6 @@ subroutine Run(gc, import, export, clock, rc)
                '  qv =', qv(ii,jj,kk), '  p(hPa) =', 0.01*0.5*(vars%pe(ii,jj,kk) + vars%pe(ii,jj,kk+1)), &
                '  pt*pkz =', vars%pt(ii,jj,kk)*vars%pkz(ii,jj,kk), '  n(neg) =', real(count(qv < 0.0))
          end block
-      endif
-      else
-      if ( qqq%is_r4 ) then
-         if (size(qv)==size(qqq%content_r4)) qv = qqq%content_r4
-      else
-         if (size(qv)==size(qqq%content)   ) qv = qqq%content
-      endif
       endif
       _ASSERT(all(qv >= 0.0),'After DynRun: negative or nan water vapor detected')
     else
