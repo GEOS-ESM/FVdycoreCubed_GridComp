@@ -64,6 +64,7 @@ private
   logical :: FV_OFF = .false.
   integer :: INT_FV_OFF = 0
   logical :: ADJUST_SPLITS = .false.
+  logical :: LUGH_DYN = .false.   ! DYN=LUGH: CAM split/tracer handling (k_split table, dynamic split rules, nwat)
   logical :: DEBUG = .false.
   logical :: DEBUG_DYN = .false.
   logical :: DEBUG_ADV = .false.
@@ -448,6 +449,8 @@ contains
 
   call MAPL_GetResource( MAPL, ADJUST_SPLITS,   label='ADJUST_SPLITS:', default=ADJUST_SPLITS, rc=status )
   VERIFY_(STATUS)
+  LUGH_DYN = lugh_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)
+  FV_Atm(1)%flagstruct%lugh_dyn = LUGH_DYN
   call MAPL_GetResource( MAPL, INT_fix_mass,    label='fix_mass:'    , default=INT_fix_mass, rc=status )
   VERIFY_(STATUS)
   call MAPL_GetResource( MAPL, INT_check_mass,  label='check_mass:'  , default=INT_check_mass, rc=status )
@@ -555,6 +558,7 @@ contains
   ! Some default time-splitting options
    FV_Atm(1)%flagstruct%k_split = 1
    FV_Atm(1)%flagstruct%n_split = 0
+   if (LUGH_DYN) FV_Atm(1)%flagstruct%q_split = 0 ! set to 1 to enable dynamic subcycling
    ! Rayleigh Damping defaults
    imsize = FV_Atm(1)%flagstruct%npx*CEILING(FV_Atm(1)%flagstruct%stretch_fac)*4.0
    sigma = 1.0-0.9839*exp(-0.09835*4.e7*0.9/imsize/1000.) ! Based on Arakawa 2011 sigma used in GF2020
@@ -624,6 +628,16 @@ contains
          FV_Atm(1)%flagstruct%k_split = CEILING(DT/  4.6875 )
          FV_Atm(1)%flagstruct%tau = 0.0625
          FV_Atm(1)%flagstruct%RF_fast = .true.
+      endif
+      if (LUGH_DYN) then
+     ! LUGH: k_split table of the CAM (N31) code, one step coarser than the default table above
+         if (FV_Atm(1)%flagstruct%npx >= 360  ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 225.0   )
+         if (FV_Atm(1)%flagstruct%npx >= 720  ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0   )
+         if (FV_Atm(1)%flagstruct%npx >= 1120 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0   )
+         if (FV_Atm(1)%flagstruct%npx >= 1440 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0   )
+         if (FV_Atm(1)%flagstruct%npx >= 2880 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  37.5   )
+         if (FV_Atm(1)%flagstruct%npx >= 5760 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  18.75  )
+         if (FV_Atm(1)%flagstruct%npx >= 10800) FV_Atm(1)%flagstruct%k_split = CEILING(DT/   9.375 )
       endif
       if (FV_Atm(1)%flagstruct%stretch_fac > 1.0) then
      ! Cubed-sphere stretched global grid resolution and DT dependence
@@ -2286,16 +2300,29 @@ subroutine State_To_FV ( MAPL, STATE )
     endif
 
     if ( ADJUST_SPLITS ) then
-      call adjust_fv3_splits(STATE, &
-                             isc, iec, jsc, jec, &       ! Compute domain bounds
-                             isd, ied, jsd, jed, &       ! Data/Memory domain bounds
-                             km, &                       ! Number of vertical levels
-                             FV_Atm(1)%u, &              ! D-grid U-wind
-                             FV_Atm(1)%v, &              ! D-grid V-wind
-                             FV_Atm(1)%w, &              ! W-wind
-                             FV_Atm(1)%delz, &           ! Layer thickness
-                             FV_Atm(1)%gridstruct%dxa, & ! Cell center dx (dxa)
-                             FV_Atm(1)%gridstruct%dya)   ! Cell center dy (dya)
+      if ( LUGH_DYN ) then
+        call adjust_fv3_splits(STATE, &
+                               isc, iec, jsc, jec, &       ! Compute domain bounds
+                               isd, ied, jsd, jed, &       ! Data/Memory domain bounds
+                               km, &                       ! Number of vertical levels
+                               FV_Atm(1)%u, &              ! D-grid U-wind
+                               FV_Atm(1)%v, &              ! D-grid V-wind
+                               FV_Atm(1)%w, &              ! W-wind
+                               FV_Atm(1)%delz, &           ! Layer thickness
+                               FV_Atm(1)%gridstruct%dxa, & ! Cell center dx (dxa)
+                               FV_Atm(1)%gridstruct%dya)   ! Cell center dy (dya)
+      else
+        call adjust_fv3_splits_legacy(STATE, &
+                               isc, iec, jsc, jec, &       ! Compute domain bounds
+                               isd, ied, jsd, jed, &       ! Data/Memory domain bounds
+                               km, &                       ! Number of vertical levels
+                               FV_Atm(1)%u, &              ! D-grid U-wind
+                               FV_Atm(1)%v, &              ! D-grid V-wind
+                               FV_Atm(1)%w, &              ! W-wind
+                               FV_Atm(1)%delz, &           ! Layer thickness
+                               FV_Atm(1)%gridstruct%dxa, & ! Cell center dx (dxa)
+                               FV_Atm(1)%gridstruct%dya)   ! Cell center dy (dya)
+      endif
     endif
 
     call MAPL_TimerOff(MAPL,"--State_To_FV")
@@ -2382,7 +2409,7 @@ subroutine FV_To_State ( MAPL, STATE )
 
 end subroutine FV_To_State
 
-subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz, &
+subroutine adjust_fv3_splits_legacy(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz, &
                              u, v, w, delz, dx, dy)
     implicit none
 
@@ -2482,6 +2509,160 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
            print *, "FV3 k_split: ", new_k_split, " (was ", state%k_split, ", target was ", target_k_split, ")"
            print *, "FV3 n_split: ", new_n_split, " (was ", state%n_split, ")"
            print *, "FV3 q_split: ", new_q_split, " (was ", state%q_split, ")"
+           print *, "===================================="
+           
+           state%k_split = new_k_split
+           state%n_split = new_n_split
+           state%q_split = new_q_split
+       endif
+    endif
+
+    ! --- 4. BROADCAST ---
+    call mp_bcst(state%k_split)
+    call mp_bcst(state%n_split)
+    call mp_bcst(state%q_split)
+
+end subroutine adjust_fv3_splits_legacy
+
+subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz, &
+                             u, v, w, delz, dx, dy)
+    implicit none
+
+    type(T_FVDYCORE_STATE), intent(inout) :: state
+
+    integer, intent(in) :: isc, iec, jsc, jec
+    integer, intent(in) :: isd, ied, jsd, jed
+    integer, intent(in) :: npz
+
+    real, intent(in), dimension(isd:ied,   jsd:jed+1, npz) :: u
+    real, intent(in), dimension(isd:ied+1, jsd:jed,   npz) :: v
+    real, intent(in), dimension(isd:ied,   jsd:jed,   npz) :: w, delz
+    real, intent(in), dimension(isd:ied, jsd:jed) :: dx, dy
+
+    integer :: i, j, k
+    real    :: u_c, v_c
+    real    :: max_cfl_h, max_cfl_z
+    real    :: local_cfl_h, local_cfl_z
+    
+    ! Physical timestep constraints
+    real    :: base_acoustic_dt      ! Baseline acoustic timestep (DT / k / n)
+    real    :: target_acoustic_dt    ! Required acoustic dt for stability
+    real    :: target_advection_dt   ! Required advection dt for stability
+    
+    ! CFL Target Parameters
+    real, parameter :: TARGET_ADV_CFL = 0.90 ! Advection step target CFL
+    real, parameter :: TARGET_HRZ_CFL = 0.75 ! Acoustic subcycle target CFL
+    real, parameter :: TARGET_VRT_CFL = 3.75 ! Vertical stability limit
+    
+    ! Asymmetric hysteresis: easier to increase k_split, harder to decrease
+    real, parameter :: K_INCREASE_FACTOR = 1.05  ! 5% buffer to increase k_split (more sensitive)
+    real, parameter :: K_DECREASE_FACTOR = 1.25  ! 25% buffer to decrease k_split (less sensitive)
+
+    ! Force k-split to never be smaller than 2
+    integer, parameter :: K_SPLIT_MIN = 2
+
+    integer :: new_k_split, new_n_split, new_q_split
+    integer :: target_k_split
+    integer :: min_kn_product
+
+    max_cfl_h = 0.0
+    max_cfl_z = 0.0
+
+    ! Calculate baseline acoustic timestep
+    base_acoustic_dt = state%DT / real(state%base_k_split * state%base_n_split)
+
+    ! --- 1. FIND LOCAL MAXIMUMS ---
+    do k = 1, npz
+       do j = jsc, jec
+          do i = isc, iec
+             u_c = 0.5 * (u(i,j,k) + u(i,j+1,k))
+             v_c = 0.5 * (v(i,j,k) + v(i+1,j,k))
+             
+             ! Calculate local horizontal CFL
+             local_cfl_h = real((abs(u_c/dx(i,j)) + abs(v_c/dy(i,j))) * state%DT, FVPRC)
+             max_cfl_h = max(max_cfl_h, local_cfl_h)
+             
+             ! Calculate local vertical CFL (if applicable)
+             if (.not. FV_HYDROSTATIC .and. .not. SW_DYNAMICS) then
+                local_cfl_z = real(abs(w(i,j,k) / delz(i,j,k)) * state%DT, FVPRC)
+                max_cfl_z = max(max_cfl_z, local_cfl_z)
+             endif
+          enddo
+       enddo
+    enddo
+
+    ! --- 2. GLOBAL REDUCTION ---
+    call mp_reduce_max(max_cfl_h)
+    call mp_reduce_max(max_cfl_z)
+
+    ! --- 3. DYNAMIC ADJUSTMENT ON ROOT PE ---
+    if (mpp_pe() == 0) then
+       
+       ! Calculate required acoustic timestep from horizontal CFL
+       ! acoustic_dt = DT / (k * n)
+       ! We need: (max_cfl_h / (k*n)) <= TARGET_HRZ_CFL
+       ! Therefore: k*n >= max_cfl_h / TARGET_HRZ_CFL
+       min_kn_product = max(K_SPLIT_MIN, ceiling(max_cfl_h / TARGET_HRZ_CFL))
+       
+       ! Also ensure acoustic dt doesn't exceed baseline
+       ! DT / (k*n) <= base_acoustic_dt
+       ! k*n >= DT / base_acoustic_dt
+       min_kn_product = max(min_kn_product, &
+                           ceiling(state%DT / base_acoustic_dt))
+       
+       ! Calculate target k_split from vertical CFL
+       ! We need: (max_cfl_z / k) <= TARGET_VRT_CFL
+       ! Therefore: k >= max_cfl_z / TARGET_VRT_CFL
+       target_k_split = max(K_SPLIT_MIN, ceiling(max_cfl_z / TARGET_VRT_CFL))
+       
+       ! Apply asymmetric hysteresis to favor stability
+       if (target_k_split > state%k_split) then
+           ! Increasing k_split: use smaller threshold (more sensitive to instability)
+           ! Only increase if CFL exceeds upper hysteresis threshold
+           if (max_cfl_z > real(state%k_split) * TARGET_VRT_CFL * K_INCREASE_FACTOR) then
+               new_k_split = target_k_split
+           else
+               new_k_split = state%k_split  ! Stay at current value
+           endif
+       elseif (target_k_split < state%k_split) then
+           ! Decreasing k_split: use larger threshold (less sensitive, favor stability)
+           ! Only decrease if CFL drops well below lower hysteresis threshold
+           if (max_cfl_z < real(target_k_split) * TARGET_VRT_CFL / K_DECREASE_FACTOR) then
+               new_k_split = target_k_split
+           else
+               new_k_split = state%k_split  ! Stay at current value (maintain higher k_split)
+           endif
+       else
+           new_k_split = state%k_split  ! Target equals current
+       endif
+       
+       ! Ensure k_split is at least K_SPLIT_MIN
+       new_k_split = max(K_SPLIT_MIN, new_k_split)
+       
+       ! Calculate n_split to satisfy acoustic timestep constraint
+       new_n_split = max(1, ceiling(real(min_kn_product) / real(new_k_split)))
+       
+       ! Calculate q_split from advection CFL
+       ! advection_dt = DT / k
+       ! We need: (max_cfl_h / k) <= TARGET_ADV_CFL
+       new_q_split = max(1, ceiling((max_cfl_h / real(new_k_split)) / TARGET_ADV_CFL))
+       
+       ! Calculate actual timesteps for reporting
+       target_acoustic_dt = state%DT / real(new_k_split * new_n_split)
+       target_advection_dt = state%DT / real(new_k_split)
+
+       ! Apply and report if adjusted
+       if (state%k_split /= new_k_split .or. &
+           state%n_split /= new_n_split .or. &
+           state%q_split /= new_q_split) then
+           
+           print *, "=== FV3 DYNAMIC SPLIT ADJUSTMENT ==="
+           print '(A,F8.3,A,F8.3)', " Max Horz CFL: ", max_cfl_h, " | Max Vert CFL: ", max_cfl_z
+           print '(A,I2,A,I2,A)', " FV3 k_split: ", new_k_split, " (was ", state%k_split, ")"
+           print '(A,I2,A,I2,A)', " FV3 n_split: ", new_n_split, " (was ", state%n_split, ")"
+           print '(A,I2,A,I2,A)', " FV3 q_split: ", new_q_split, " (was ", state%q_split, ")"
+           print '(A,F6.3,A,F6.3,A)', " Acoustic dt: ", target_acoustic_dt, "s (baseline: ", base_acoustic_dt, "s)"
+           print '(A,F6.2,A)', " Advection dt: ", target_advection_dt, "s"
            print *, "===================================="
            
            state%k_split = new_k_split

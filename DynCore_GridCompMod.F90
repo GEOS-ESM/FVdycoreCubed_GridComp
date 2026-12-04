@@ -19,7 +19,7 @@
 
    use ESMF                ! ESMF base class
    use MAPL                ! GEOS base class
-   use GEOS_ConfigMod, only: config_of, CFG_KROK
+   use GEOS_ConfigMod, only: config_of, lugh_on, CFG_KROK
    use m_set_eta,       only: set_eta
 
 ! FV Specific Module
@@ -4637,10 +4637,39 @@ subroutine Run(gc, import, export, clock, rc)
 ! ------------------------------------------------
 
     if ((.not. ADIABATIC) .and. (STATE%GRID%NQ > 0)) then
+      if ( lugh_on(MAPL, 'DYN', km) ) then
+      ! LUGH: round-off level negative water vapor (|qv| < 1e-10 kg/kg, seen e.g. over high Antarctic terrain) is clipped to zero;
+      ! anything larger, and NaN, still stops the run below.
+      if ( qqq%is_r4 ) then
+         if (size(qv)==size(qqq%content_r4)) then
+            where (qqq%content_r4 < 0.0 .and. qqq%content_r4 > -1.0e-10) qqq%content_r4 = 0.0
+            qv = qqq%content_r4
+         endif
+      else
+         if (size(qv)==size(qqq%content)   ) then
+            where (qqq%content < 0.0 .and. qqq%content > -1.0e-10) qqq%content = 0.0
+            qv = qqq%content
+         endif
+      endif
+      if (.not. all(qv >= 0.0)) then
+         ! report where (index in the local domain, level, pressure, value) before stopping
+         block
+            integer :: ml(3), ii, jj, kk
+            ml = minloc(qv)
+            ii = ml(1) + lbound(qv,1) - 1
+            jj = ml(2) + lbound(qv,2) - 1
+            kk = ml(3)
+            write(*,'(a,3i6,a,es12.4,a,f10.4,a,f9.2,a,f9.1)') ' NEGQV: local i,j,k =', ii, jj, kk, &
+               '  qv =', qv(ii,jj,kk), '  p(hPa) =', 0.01*0.5*(vars%pe(ii,jj,kk) + vars%pe(ii,jj,kk+1)), &
+               '  pt*pkz =', vars%pt(ii,jj,kk)*vars%pkz(ii,jj,kk), '  n(neg) =', real(count(qv < 0.0))
+         end block
+      endif
+      else
       if ( qqq%is_r4 ) then
          if (size(qv)==size(qqq%content_r4)) qv = qqq%content_r4
       else
          if (size(qv)==size(qqq%content)   ) qv = qqq%content
+      endif
       endif
       _ASSERT(all(qv >= 0.0),'After DynRun: negative or nan water vapor detected')
     else
