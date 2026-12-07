@@ -125,10 +125,10 @@ class GeosDycoreWrapper:
         fortran_mem_space: MemorySpace = MemorySpace.CPU,
     ):
         ndsl_log_on_rank_0.info("Setup pyfv3 (including grid)")
-        # pyfv3 support only 0 and 7 tracers run
-        if fv_flags.nwat not in [6, 0]:
+        # pyfv3 support a restricted amount of water species
+        if fv_flags.nwat not in [6, 3, 0]:
             raise NotImplementedError(
-                f"pyFV3 requires 6 or 0 water tracers to be advected, {fv_flags.nwat} given. Abort."
+                f"pyFV3 requires 6, 3 or 0 water tracers to be advected, {fv_flags.nwat} given. Abort."
             )
         comm = MPIComm()
         comm._comm = fortran_comm
