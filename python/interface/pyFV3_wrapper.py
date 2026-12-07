@@ -34,7 +34,14 @@ from ndsl.utils import safe_assign_array
 from fv_flags import FVFlags, FVFlags_to_DycoreConfig
 from ndsl.comm.mpi import MPIComm
 
-TRACERS_IN_FORTRAN = {
+TRACERS_IN_FORTRAN_FOR_3_NWAT = {
+    "vapor": 0,
+    "liquid": 1,
+    "ice": 2,
+    "cloud": 3,
+}
+
+TRACERS_IN_FORTRAN_FOR_6_NWAT = {
     "vapor": 0,
     "liquid": 1,
     "ice": 2,
@@ -201,7 +208,9 @@ class GeosDycoreWrapper:
 
         self.tracer_count = tracer_count
         if fv_flags.nwat == 6:
-            tracer_names = TRACERS_IN_FORTRAN
+            tracer_names = TRACERS_IN_FORTRAN_FOR_6_NWAT
+        elif fv_flags.nwat == 3 or fv_flags.nwat == 4:
+            tracer_names = TRACERS_IN_FORTRAN_FOR_3_NWAT
         elif fv_flags.nwat == 0:
             tracer_names = {"vapor": 0}
         pyfv3.tracers.setup_fvtracers(quantity_factory, tracer_count, tracer_names)
