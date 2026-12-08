@@ -39,7 +39,8 @@ module pyfv3_interface_mod
       integer(kind=c_int) :: nord_tr
       real(kind=c_float) :: dddmp
       real(kind=c_float) :: d2_bg
-      real(kind=c_float) :: d4_bg
+      real(kind=c_float) :: d4_bg_top
+      real(kind=c_float) :: d4_bg_bot      
       real(kind=c_float) :: vtdm4
       real(kind=c_float) :: trdm2
       real(kind=c_float) :: d2_bg_k1
@@ -129,6 +130,8 @@ module pyfv3_interface_mod
       logical(kind=c_bool) :: old_divg_damp
       integer(kind=c_int) :: remap_option
       integer(kind=c_int) :: gmao_remap
+      logical(kind=c_bool) :: gmao_top_bc
+      logical(kind=c_bool) :: gmao_bot_bc
       logical(kind=c_bool) :: z_tracer
       logical(kind=c_bool) :: fv_land
       logical(kind=c_bool) :: nudge
@@ -241,7 +244,7 @@ module pyfv3_interface_mod
          real(kind=c_float), dimension(*), intent(inout) :: phis, q_con, omga, ua, va, uc, vc
 
          ! Input/Output
-         real(kind=c_float), dimension(*), intent(inout) :: mfx, mfy, cx, cy
+         real(kind=c_double), dimension(*), intent(inout) :: mfx, mfy, cx, cy
          real(kind=c_float), dimension(*), intent(inout)  :: diss_est
 
       end subroutine pyfv3_interface_f_run
@@ -276,8 +279,6 @@ contains
       c_fv_flags%nord_tr = fv_flags%nord_tr
       c_fv_flags%dddmp = fv_flags%dddmp
       c_fv_flags%d2_bg = fv_flags%d2_bg
-      ! TODO: this is now d4_bg_top and d4_bg_bottom. This requires code change.
-      c_fv_flags%d4_bg = fv_flags%d4_bg_top
       c_fv_flags%vtdm4 = fv_flags%vtdm4
       c_fv_flags%trdm2 = fv_flags%trdm2
       c_fv_flags%d2_bg_k1 = fv_flags%d2_bg_k1
@@ -402,6 +403,10 @@ contains
       c_fv_flags%deglon_start = fv_flags%deglon_start
       c_fv_flags%adj_mass_vmr = merge(.true._c_bool, .false._c_bool, fv_flags%adj_mass_vmr)
       c_fv_flags%compute_coords_locally = merge(.true._c_bool, .false._c_bool, fv_flags%compute_coords_locally)
+      c_fv_flags%gmao_top_bc = merge(.true._c_bool, .false._c_bool, fv_flags%gmao_top_bc)
+      c_fv_flags%gmao_bot_bc = merge(.true._c_bool, .false._c_bool, fv_flags%gmao_bot_bc)
+      c_fv_flags%d4_bg_top = fv_flags%d4_bg_top
+      c_fv_flags%d4_bg_bot = fv_flags%d4_bg_bot
       c_fv_flags%layout_x = layout(1)
       c_fv_flags%layout_y = layout(2)
    end subroutine make_fv_flags_C_interop

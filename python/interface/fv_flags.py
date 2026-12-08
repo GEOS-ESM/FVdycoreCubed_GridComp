@@ -31,7 +31,8 @@ class FVFlags:
     nord_tr: int
     dddmp: float
     d2_bg: float
-    d4_bg: float
+    d4_bg_top: float
+    d4_bg_bot: float
     vtdm4: float
     trdm2: float
     d2_bg_k1: float
@@ -121,6 +122,8 @@ class FVFlags:
     old_divg_damp: bool
     remap_option: int
     gmao_remap: int
+    gmao_top_bc: bool
+    gmao_bot_bc: bool
     z_tracer: bool
     fv_land: bool
     nudge: bool

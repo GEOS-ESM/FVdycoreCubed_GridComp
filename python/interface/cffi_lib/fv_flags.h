@@ -27,7 +27,8 @@ typedef struct
     int nord_tr;
     float dddmp;
     float d2_bg;
-    float d4_bg;
+    float d4_bg_top;
+    float d4_bg_bot;
     float vtdm4;
     float trdm2;
     float d2_bg_k1;
@@ -117,6 +118,8 @@ typedef struct
     unsigned char old_divg_damp;
     int remap_option;
     int gmao_remap;
+    unsigned char gmao_top_bc;
+    unsigned char gmao_bot_bc;
     unsigned char z_tracer;
     unsigned char fv_land;
     unsigned char nudge;

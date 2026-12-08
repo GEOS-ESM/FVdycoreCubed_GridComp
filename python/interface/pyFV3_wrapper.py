@@ -1,3 +1,4 @@
+import pprint
 import enum
 import logging
 import os
@@ -26,7 +27,7 @@ from ndsl import (
 )
 import ndsl.constants
 from ndsl.comm.comm_abc import Comm
-from ndsl.dsl.typing import NDSL_GLOBAL_PRECISION
+from ndsl.dsl.typing import NDSL_GLOBAL_PRECISION, Float64
 from ndsl.grid import DampingCoefficients, GridData, MetricTerms
 from ndsl.logging import ndsl_log, ndsl_log_on_rank_0
 from ndsl.optional_imports import cupy as cp
@@ -215,7 +216,15 @@ class GeosDycoreWrapper:
             tracer_names = {"vapor": 0}
         pyfv3.tracers.setup_fvtracers(quantity_factory, tracer_count, tracer_names)
 
-        self.dycore_state = pyfv3.DycoreState.init_zeros(quantity_factory=quantity_factory)
+        self.dycore_state = pyfv3.DycoreState.init_zeros(
+            quantity_factory=quantity_factory,
+            dtype_dict={
+                "mfxd": Float64,
+                "mfyd": Float64,
+                "cxd": Float64,
+                "cyd": Float64,
+            }
+        )
         self.dycore_state.bdt = self.dycore_config.dt_atmos
         self.dycore_state.phis[:-1, :-1] = phis[:]
 
@@ -267,6 +276,7 @@ class GeosDycoreWrapper:
             f"   Strides for 3D : {self.dycore_state.pt._data.strides}\n"
             f"       Device ord : {device_ordinal_info}"
             f"       Nvidia MPS : {MPS_is_on}\n"
+            f"fv3 configuration : {self.dycore_config}\n"
         )
 
     def __call__(
