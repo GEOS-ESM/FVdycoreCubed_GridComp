@@ -2524,10 +2524,16 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
        ! Calculate n_split to satisfy acoustic timestep constraint
        new_n_split = max(1, ceiling(real(min_kn_product) / real(new_k_split)))
        
-       ! Calculate q_split from advection CFL
-       ! advection_dt = DT / k
-       ! We need: (max_cfl_h / k) <= TARGET_ADV_CFL
-       new_q_split = max(1, ceiling((max_cfl_h / real(new_k_split)) / TARGET_ADV_CFL))
+       ! Calculate q_split based on input argument
+       if (state%base_q_split == 0) then
+           ! keep internal splitting adjustment for tracers
+           new_q_split = 0
+       else
+           ! Calculate q_split from advection CFL
+           ! advection_dt = DT / k
+           ! We need: (max_cfl_h / k) <= TARGET_ADV_CFL
+           new_q_split = max(1, ceiling((max_cfl_h / real(new_k_split)) / TARGET_ADV_CFL))
+       endif
        
        ! Calculate actual timesteps for reporting
        target_acoustic_dt = state%DT / real(new_k_split * new_n_split)
