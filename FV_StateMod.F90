@@ -9,6 +9,7 @@ module FV_StateMod
 #if defined( MAPL_MODE )
    use ESMF                ! ESMF base class
    use MAPL                ! MAPL base class
+   use GEOS_ConfigMod, only: jason_on, lugh_on
 #endif
 
    use MAPL_ConstantsMod, only: MAPL_CP, MAPL_RGAS, MAPL_RVAP, MAPL_GRAV, MAPL_RADIUS, &
@@ -32,6 +33,8 @@ module FV_StateMod
    use fv_arrays_mod , only: fv_atmos_type, FVPRC, REAL4, REAL8
    use init_hydro_mod, only: p_var
    use fv_dynamics_mod, only: fv_dynamics
+   use fv_mapz_mod, only: rmd_config, rmd_reset, rmd_on, rmd_nc, rmd_dT, rmd_err, rmd_sp0, rmd_sp1, rmd_lim, &
+                          rmd_du, rmd_dv, rmd_eu, rmd_ev, rmd_cds, rmd_cdl, rmd_gapN, rmd_gapL, rmd_gthN, rmd_gthL, rmd_fix
    use fv_update_phys_mod, only: fv_update_phys
    use sw_core_mod, only: d2a2c_vect
    use fv_sg_mod, only: fv_subgrid_z
@@ -552,6 +555,7 @@ contains
   ! Some default time-splitting options
    FV_Atm(1)%flagstruct%k_split = 1
    FV_Atm(1)%flagstruct%n_split = 0
+   FV_Atm(1)%flagstruct%q_split = 0 ! set to 1 to enable dynamic subcycling
    ! Rayleigh Damping defaults
    imsize = FV_Atm(1)%flagstruct%npx*CEILING(FV_Atm(1)%flagstruct%stretch_fac)*4.0
    sigma = 1.0-0.9839*exp(-0.09835*4.e7*0.9/imsize/1000.) ! Based on Arakawa 2011 sigma used in GF2020
@@ -588,37 +592,37 @@ contains
          FV_Atm(1)%flagstruct%RF_fast = .false.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 360) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0   )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 225.0   )
          FV_Atm(1)%flagstruct%tau = 1.5
          FV_Atm(1)%flagstruct%RF_fast = .false.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 720) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0 )
          FV_Atm(1)%flagstruct%tau = 1.0
          FV_Atm(1)%flagstruct%RF_fast = .false.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 1120) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0 )
          FV_Atm(1)%flagstruct%tau = 0.75
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 1440) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  37.5 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0 )
          FV_Atm(1)%flagstruct%tau = 0.5
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 2880) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  18.75 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  37.5 )
          FV_Atm(1)%flagstruct%tau = 0.25
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 5760) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/   9.375 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  18.75 )
          FV_Atm(1)%flagstruct%tau = 0.125
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
       if (FV_Atm(1)%flagstruct%npx >= 10800) then
-         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  4.6875 )
+         FV_Atm(1)%flagstruct%k_split = CEILING(DT/  9.375 )
          FV_Atm(1)%flagstruct%tau = 0.0625
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
@@ -664,7 +668,7 @@ contains
       endif
       FV_Atm(1)%flagstruct%d2_bg = 0.0  ! 2nd order Divg Damping coef
       FV_Atm(1)%flagstruct%d_ext = 0.0  ! External damping
-      if (FV_Atm(1)%flagstruct%npz == 72) then
+      if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) then
          ! Local Richardson-number turbulent mixing
           FV_Atm(1)%flagstruct%fv_sg_adj = DT*4
          ! Sponge layer
@@ -708,7 +712,14 @@ contains
          FV_Atm(1)%flagstruct%d_con = 0.
       else
        ! Non-Monotonic advection schemes
-         if (FV_Atm(1)%flagstruct%npz == 72) then
+         if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) then
+            FV_Atm(1)%flagstruct%hydrostatic = .true.
+            FV_Atm(1)%flagstruct%hord_mt =  5
+            FV_Atm(1)%flagstruct%hord_vt =  6
+            FV_Atm(1)%flagstruct%hord_tm =  6
+            FV_Atm(1)%flagstruct%hord_dp = -6
+         else if (lugh_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz) .and. FV_Atm(1)%flagstruct%stretch_fac <= 1.0 .and. FV_Atm(1)%flagstruct%npx <= 720) then
+           ! LUGH: hydrostatic with the KROK advection schemes, unless the grid is stretched or finer than C720
             FV_Atm(1)%flagstruct%hydrostatic = .true.
             FV_Atm(1)%flagstruct%hord_mt =  5
             FV_Atm(1)%flagstruct%hord_vt =  6
@@ -1258,6 +1269,13 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
   real(REAL4), allocatable :: griddiffs(:,:)
   type (ESMF_Grid)         :: ESMFGRID
 
+! Vertical-remap diagnostics (REMAP_DIAG)
+  logical, save              :: rmd_cfg_done = .false.
+  logical                    :: rmd_flag
+  integer                    :: rmd_nd, rmd_ps, rmd_ij, rmd_st, rmd_fix_def
+  character(len=ESMF_MAXSTR) :: rmd_dir
+  real(REAL4), pointer       :: PTR2D(:,:)
+
 ! Splitting for Pure Advection
   real(FVPRC) :: myDT, lnp, rdg, pek, ak1
 
@@ -1394,6 +1412,8 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
     if (fv_first_run .and. FV_Atm(1)%ncnst > 0) then
        write(STRING,'(A,I5,A)') "FV3 is Advecting the following ", FV_Atm(1)%ncnst, " tracers:"
        call WRITE_PARALLEL( trim(STRING) )
+       write(STRING,'(A,I5,A)') "       Water species, nwat=", FV_Atm(1)%flagstruct%nwat, " :"
+       call WRITE_PARALLEL( trim(STRING) )
     endif
     FV_Atm(1)%q(:,:,:,:) = 0.0
 
@@ -1415,7 +1435,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  else
                      FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,sphu) = state%vars%tracer(n)%content(:,:,:)
                  endif
-                 if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+                 call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, sphu )
              endif
 
           ! -- LIQUID --
@@ -1424,17 +1444,19 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (qliq /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) + state%vars%tracer(n)%content_r4(:,:,:)
                  if (qlcn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qlcn) = state%vars%tracer(n)%content_r4(:,:,:)
                  if (qliq /= -1 .and. qlcn == -1) then 
-                     nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content_r4(:,:,:); idx_qlcn = nn 
+                     nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content_r4(:,:,:); idx_qlcn = nn
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_qlcn )
                  endif
              else
                  if (qliq /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) + state%vars%tracer(n)%content(:,:,:)
                  if (qlcn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qlcn) = state%vars%tracer(n)%content(:,:,:)
                  if (qliq /= -1 .and. qlcn == -1) then 
                      nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content(:,:,:); idx_qlcn = nn 
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_qlcn )
                  endif
              endif
-             if ((qlcn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
-             if ((qliq /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME//"_QLIQ") )
+             if (qlcn /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, qlcn )
+             if (qliq /= -1) call REPORT_TRACER_INDEX( "QLIQ", qliq )
 
           case ('QLLS')
              if (state%vars%tracer(n)%is_r4) then
@@ -1444,7 +1466,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (qliq /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qliq) + state%vars%tracer(n)%content(:,:,:)
                  if (qlls /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qlls) = state%vars%tracer(n)%content(:,:,:)
              endif
-             if ((qlcn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+             if (qlls /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, qlls )
 
           ! -- ICE --
           case ('QICN')
@@ -1453,16 +1475,18 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (qicn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qicn) = state%vars%tracer(n)%content_r4(:,:,:)
                  if (qice /= -1 .and. qicn == -1) then 
                      nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content_r4(:,:,:); idx_qicn = nn 
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_qicn )
                  endif
              else
                  if (qice /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qice) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qice) + state%vars%tracer(n)%content(:,:,:)
                  if (qicn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qicn) = state%vars%tracer(n)%content(:,:,:)
                  if (qice /= -1 .and. qicn == -1) then 
                      nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content(:,:,:); idx_qicn = nn 
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_qicn )
                  endif
              endif
-             if ((qicn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
-             if ((qice /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME//"_QICE") )
+             if (qicn /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, qicn )
+             if (qice /= -1) call REPORT_TRACER_INDEX( "QICE", qice )
 
           case ('QILS')
              if (state%vars%tracer(n)%is_r4) then
@@ -1472,7 +1496,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (qice /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qice) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qice) + state%vars%tracer(n)%content(:,:,:)
                  if (qils /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qils) = state%vars%tracer(n)%content(:,:,:)
              endif
-             if ((qicn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+             if (qils /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, qils )
 
           ! -- CLOUD FRACTION --
           case ('CLCN')
@@ -1481,16 +1505,18 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (clcn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,clcn) = state%vars%tracer(n)%content_r4(:,:,:)
                  if (qcld /= -1 .and. clcn == -1) then 
                      nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content_r4(:,:,:); idx_clcn = nn 
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_clcn )
                  endif
              else
                  if (qcld /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qcld) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qcld) + state%vars%tracer(n)%content(:,:,:)
                  if (clcn /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,clcn) = state%vars%tracer(n)%content(:,:,:)
                  if (qcld /= -1 .and. clcn == -1) then 
                      nn = nn + 1; FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content(:,:,:); idx_clcn = nn 
+                     call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, idx_clcn )
                  endif
              endif
-             if ((clcn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
-             if ((qcld /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME//"_QCLD") )
+             if (clcn /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, clcn )
+             if (qcld /= -1) call REPORT_TRACER_INDEX( "QCLD", qcld )
 
           case ('CLLS')
              if (state%vars%tracer(n)%is_r4) then
@@ -1500,7 +1526,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  if (qcld /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qcld) = FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,qcld) + state%vars%tracer(n)%content(:,:,:)
                  if (clls /= -1) FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,clls) = state%vars%tracer(n)%content(:,:,:)
              endif
-             if ((clcn /= -1) .and. fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+             if (clls /= -1) call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, clls )
 
           ! -- MICROPHYSICS --
           case ('QRAIN')
@@ -1510,7 +1536,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  else
                      FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,rain) = state%vars%tracer(n)%content(:,:,:)
                  endif
-                 if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+                 call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, rain )
              endif
           case ('QSNOW')
              if (snow /= -1) then
@@ -1519,7 +1545,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  else
                      FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,snow) = state%vars%tracer(n)%content(:,:,:)
                  endif
-                 if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+                 call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, snow )
              endif
           case ('QGRAUPEL')
              if (grpl /= -1) then
@@ -1528,7 +1554,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
                  else
                      FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,grpl) = state%vars%tracer(n)%content(:,:,:)
                  endif
-                 if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+                 call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, grpl )
              endif
 
           ! -- ALL OTHER PASSIVE TRACERS --
@@ -1539,7 +1565,7 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
              else
                  FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content(:,:,:)
              endif
-             if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
+             call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, nn )
        end select
     enddo
     
@@ -1555,8 +1581,8 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
     endif
     nn = 0
     do n=1,STATE%GRID%NQ
-       if (fv_first_run) call WRITE_PARALLEL( trim(STATE%VARS%TRACER(n)%TNAME) )
        nn = nn+1
+       call REPORT_TRACER_INDEX( STATE%VARS%TRACER(n)%TNAME, nn )
        if (state%vars%tracer(n)%is_r4) then
           FV_Atm(1)%q(isc:iec,jsc:jec,1:npz,nn) = state%vars%tracer(n)%content_r4(:,:,:)
        else
@@ -1711,6 +1737,24 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
   allocate ( w_dt(isc:iec,jsc:jec,npz) )
   u_dt(:,:,:) = 0.0; v_dt(:,:,:) = 0.0; t_dt(:,:,:) = 0.0; w_dt(:,:,:) = 0.0
 
+  if (.not. rmd_cfg_done) then
+     call MAPL_GetResource(MAPL, rmd_flag, 'REMAP_DIAG:',             default=.false., RC=STATUS); VERIFY_(STATUS)
+     call MAPL_GetResource(MAPL, rmd_nd,   'REMAP_DUMP_NCALL:',       default=0,       RC=STATUS); VERIFY_(STATUS)
+     call MAPL_GetResource(MAPL, rmd_ps,   'REMAP_DUMP_PESTRIDE:',    default=20,      RC=STATUS); VERIFY_(STATUS)
+     call MAPL_GetResource(MAPL, rmd_ij,   'REMAP_DUMP_IJSTRIDE:',    default=4,       RC=STATUS); VERIFY_(STATUS)
+     call MAPL_GetResource(MAPL, rmd_dir,  'REMAP_DUMP_DIR:',         default='.',     RC=STATUS); VERIFY_(STATUS)
+     call MAPL_GetResource(MAPL, rmd_st,   'REMAP_DUMP_START:',        default=0,       RC=STATUS); VERIFY_(STATUS)
+     call rmd_config(rmd_flag, rmd_nd, rmd_ps, rmd_ij, trim(rmd_dir), rmd_st)
+     ! Default: the remap fix is part of the new DYN settings (legacy DYN = original remap, e.g. L72)
+     rmd_fix_def = 3
+     if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) rmd_fix_def = 0
+     call MAPL_GetResource(MAPL, rmd_fix,  'REMAP_FIX:',               default=rmd_fix_def, RC=STATUS); VERIFY_(STATUS)
+     if (MAPL_AM_I_ROOT()) print *, 'REMAP_FIX = ', rmd_fix
+     rmd_cfg_done = .true.
+     if (rmd_flag .and. MAPL_AM_I_ROOT()) print *, 'REMAP_DIAG on: dump_ncall, pestride, ijstride = ', rmd_nd, rmd_ps, rmd_ij
+  endif
+  call rmd_reset()
+
 #ifdef RUN_GTFV3
   if (run_gtfv3 == 0) then
      call cpu_time(start)
@@ -1766,6 +1810,40 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
   if( associated(PTR3D) ) PTR3D = t_dt
   call MAPL_GetPointer ( export, PTR3D, 'DWDT_RAY', rc=status ); VERIFY_(STATUS)
   if( associated(PTR3D) ) PTR3D = w_dt
+
+  if ( rmd_on .and. rmd_nc > 0 ) then
+     ! vertical-remap diagnostics: tendencies are sums over the k_split remaps divided by the step; others are means per remap
+     call MAPL_GetPointer ( export, PTR3D, 'DTDTRMP', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_dT(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'RMPERRT', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_err(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'STRPPRE', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_sp0(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'STRPPOST', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_sp1(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'RMPLIM', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_lim(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'DUDTRMP', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_du(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'DVDTRMP', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_dv(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'RMPERRU', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_eu(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'RMPERRV', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_ev(isc:iec,jsc:jec,:)/rmd_nc
+     call MAPL_GetPointer ( export, PTR3D, 'DTDTGAPN', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_gapN(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'DTDTGAPL', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_gapL(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'DTDTGTHN', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_gthN(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR3D, 'DTDTGTHL', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR3D) ) PTR3D = rmd_gthL(isc:iec,jsc:jec,:)/myDT
+     call MAPL_GetPointer ( export, PTR2D, 'RMPCONSD', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR2D) ) PTR2D = rmd_cds(isc:iec,jsc:jec)/rmd_nc
+     call MAPL_GetPointer ( export, PTR2D, 'RMPCONSL', rc=status ); VERIFY_(STATUS)
+     if( associated(PTR2D) ) PTR2D = rmd_cdl(isc:iec,jsc:jec)/rmd_nc
+  endif
 
   if ( FV_Atm(1)%flagstruct%fv_sg_adj > 0 ) then
        u_dt(:,:,:) = 0.0; v_dt(:,:,:) = 0.0; t_dt(:,:,:) = 0.0; w_dt(:,:,:) = 0.0
@@ -2008,6 +2086,21 @@ subroutine FV_Run (STATE, EXPORT, CLOCK, GC, PLE0, RC)
    RETURN_(ESMF_SUCCESS)
 
 end subroutine FV_Run
+
+subroutine REPORT_TRACER_INDEX(tracer_name, index_num)
+    implicit none
+    character(len=*), intent(in) :: tracer_name
+    integer,          intent(in) :: index_num
+    character(len=12)            :: index_str
+
+    if (fv_first_run) then
+      ! Convert the integer to a string with zero padding/spacing
+      write(index_str, '(I0)') index_num
+      ! Safely concatenate using // and pass to your parallel writer
+      call WRITE_PARALLEL( trim(tracer_name) // " | Index: " // trim(index_str) )
+    endif
+
+end subroutine REPORT_TRACER_INDEX
 
  subroutine FV_DA_Incs (LONS,LATS,IM,JM,KM,&
                         u_amb, v_amb, t_amb, dp_amb, q_amb, o3_amb, &
@@ -2331,17 +2424,34 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
     integer :: i, j, k
     real    :: u_c, v_c
     real    :: max_cfl_h, max_cfl_z
+    real    :: local_cfl_h, local_cfl_z
     
-    ! Updated constraints
-    real, parameter    :: TARGET_CFL   = 1.05
-    real, parameter    :: H_MULTIPLIER = 4.0  ! For acoustic speed scaling
-    real, parameter    :: Z_MULTIPLIER = 0.25 ! Tune this to dictate max_cfl_z's impact
+    ! Physical timestep constraints
+    real    :: base_acoustic_dt      ! Baseline acoustic timestep (DT / k / n)
+    real    :: target_acoustic_dt    ! Required acoustic dt for stability
+    real    :: target_advection_dt   ! Required advection dt for stability
     
+    ! CFL Target Parameters
+    real, parameter :: TARGET_ADV_CFL = 0.90 ! Advection step target CFL
+    real, parameter :: TARGET_HRZ_CFL = 0.75 ! Acoustic subcycle target CFL
+    real, parameter :: TARGET_VRT_CFL = 3.75 ! Vertical stability limit
+    
+    ! Asymmetric hysteresis: easier to increase k_split, harder to decrease
+    real, parameter :: K_INCREASE_FACTOR = 1.05  ! 5% buffer to increase k_split (more sensitive)
+    real, parameter :: K_DECREASE_FACTOR = 1.25  ! 25% buffer to decrease k_split (less sensitive)
+
+    ! Force k-split to never be smaller than 2
+    integer, parameter :: K_SPLIT_MIN = 2
+
     integer :: new_k_split, new_n_split, new_q_split
-    integer :: target_k_split, base_tot
+    integer :: target_k_split
+    integer :: min_kn_product
 
     max_cfl_h = 0.0
     max_cfl_z = 0.0
+
+    ! Calculate baseline acoustic timestep
+    base_acoustic_dt = state%DT / real(state%base_k_split * state%base_n_split)
 
     ! --- 1. FIND LOCAL MAXIMUMS ---
     do k = 1, npz
@@ -2350,8 +2460,15 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
              u_c = 0.5 * (u(i,j,k) + u(i,j+1,k))
              v_c = 0.5 * (v(i,j,k) + v(i+1,j,k))
              
-             max_cfl_h = max(max_cfl_h, abs((u_c/dx(i,j)) + (v_c/dy(i,j))) * state%DT)
-             max_cfl_z = max(max_cfl_z, abs(w(i,j,k) / delz(i,j,k)) * state%DT)
+             ! Calculate local horizontal CFL
+             local_cfl_h = real((abs(u_c/dx(i,j)) + abs(v_c/dy(i,j))) * state%DT, FVPRC)
+             max_cfl_h = max(max_cfl_h, local_cfl_h)
+             
+             ! Calculate local vertical CFL (if applicable)
+             if (.not. FV_HYDROSTATIC .and. .not. SW_DYNAMICS) then
+                local_cfl_z = real(abs(w(i,j,k) / delz(i,j,k)) * state%DT, FVPRC)
+                max_cfl_z = max(max_cfl_z, local_cfl_z)
+             endif
           enddo
        enddo
     enddo
@@ -2363,45 +2480,64 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
     ! --- 3. DYNAMIC ADJUSTMENT ON ROOT PE ---
     if (mpp_pe() == 0) then
        
-       ! Calculate total baseline acoustic steps (e.g., 1 * 6 = 6)
-       ! We want to keep (k_split * n_split) as close to this as possible
-       base_tot = state%base_k_split * state%base_n_split
+       ! Calculate required acoustic timestep from horizontal CFL
+       ! acoustic_dt = DT / (k * n)
+       ! We need: (max_cfl_h / (k*n)) <= TARGET_HRZ_CFL
+       ! Therefore: k*n >= max_cfl_h / TARGET_HRZ_CFL
+       min_kn_product = max(K_SPLIT_MIN, ceiling(max_cfl_h / TARGET_HRZ_CFL))
        
-       ! Calculate the strictly required k_split
-       target_k_split = max(state%base_k_split, ceiling(max_cfl_z * Z_MULTIPLIER))
+       ! Also ensure acoustic dt doesn't exceed baseline
+       ! DT / (k*n) <= base_acoustic_dt
+       ! k*n >= DT / base_acoustic_dt
+       min_kn_product = max(min_kn_product, &
+                           ceiling(state%DT / base_acoustic_dt))
        
-       ! b. RATE LIMITING VIA FACTORS: 
-       ! Step to the next integer that cleanly divides base_tot
+       ! Calculate target k_split from vertical CFL
+       ! We need: (max_cfl_z / k) <= TARGET_VRT_CFL
+       ! Therefore: k >= max_cfl_z / TARGET_VRT_CFL
+       target_k_split = max(K_SPLIT_MIN, ceiling(max_cfl_z / TARGET_VRT_CFL))
+       
+       ! Apply asymmetric hysteresis to favor stability
        if (target_k_split > state%k_split) then
-           new_k_split = state%k_split + 1
-           ! Increment until we find a clean factor (or exceed base_tot)
-           do while (new_k_split < base_tot .and. mod(base_tot, new_k_split) /= 0)
-               new_k_split = new_k_split + 1
-           end do
+           ! Increasing k_split: use smaller threshold (more sensitive to instability)
+           ! Only increase if CFL exceeds upper hysteresis threshold
+           if (max_cfl_z > real(state%k_split) * TARGET_VRT_CFL * K_INCREASE_FACTOR) then
+               new_k_split = target_k_split
+           else
+               new_k_split = state%k_split  ! Stay at current value
+           endif
        elseif (target_k_split < state%k_split) then
-           new_k_split = state%k_split - 1
-           ! Decrement until we find a clean factor
-           do while (new_k_split > state%base_k_split .and. mod(base_tot, new_k_split) /= 0)
-               new_k_split = new_k_split - 1
-           end do
-           ! Safety catch
-           new_k_split = max(state%base_k_split, new_k_split)
+           ! Decreasing k_split: use larger threshold (less sensitive, favor stability)
+           ! Only decrease if CFL drops well below lower hysteresis threshold
+           if (max_cfl_z < real(target_k_split) * TARGET_VRT_CFL / K_DECREASE_FACTOR) then
+               new_k_split = target_k_split
+           else
+               new_k_split = state%k_split  ! Stay at current value (maintain higher k_split)
+           endif
        else
-           new_k_split = state%k_split
+           new_k_split = state%k_split  ! Target equals current
        endif
        
-       ! c. Calculate n_split
-       ! Because new_k_split is guaranteed to be a factor, this division is exact!
-       ! (Unless max_cfl_h independently forces it higher)
-       new_n_split = ceiling(base_tot / real(new_k_split))
-       new_n_split = max(new_n_split, ceiling(max_cfl_h * H_MULTIPLIER / real(new_k_split)))
+       ! Ensure k_split is at least K_SPLIT_MIN
+       new_k_split = max(K_SPLIT_MIN, new_k_split)
        
-       ! d. Calculate q_split
+       ! Calculate n_split to satisfy acoustic timestep constraint
+       new_n_split = max(1, ceiling(real(min_kn_product) / real(new_k_split)))
+       
+       ! Calculate q_split based on input argument
        if (state%base_q_split == 0) then
+           ! keep internal splitting adjustment for tracers
            new_q_split = 0
        else
-           new_q_split = max(state%base_q_split, ceiling((max_cfl_h / real(new_k_split)) / TARGET_CFL))
+           ! Calculate q_split from advection CFL
+           ! advection_dt = DT / k
+           ! We need: (max_cfl_h / k) <= TARGET_ADV_CFL
+           new_q_split = max(1, ceiling((max_cfl_h / real(new_k_split)) / TARGET_ADV_CFL))
        endif
+       
+       ! Calculate actual timesteps for reporting
+       target_acoustic_dt = state%DT / real(new_k_split * new_n_split)
+       target_advection_dt = state%DT / real(new_k_split)
 
        ! Apply and report if adjusted
        if (state%k_split /= new_k_split .or. &
@@ -2409,10 +2545,12 @@ subroutine adjust_fv3_splits(state, isc, iec, jsc, jec, isd, ied, jsd, jed, npz,
            state%q_split /= new_q_split) then
            
            print *, "=== FV3 DYNAMIC SPLIT ADJUSTMENT ==="
-           print *, "Max Horz CFL: ", max_cfl_h, " | Max Vert CFL: ", max_cfl_z
-           print *, "FV3 k_split: ", new_k_split, " (was ", state%k_split, ", target was ", target_k_split, ")"
-           print *, "FV3 n_split: ", new_n_split, " (was ", state%n_split, ")"
-           print *, "FV3 q_split: ", new_q_split, " (was ", state%q_split, ")"
+           print '(A,F8.3,A,F8.3)', " Max Horz CFL: ", max_cfl_h, " | Max Vert CFL: ", max_cfl_z
+           print '(A,I2,A,I2,A)', " FV3 k_split: ", new_k_split, " (was ", state%k_split, ")"
+           print '(A,I2,A,I2,A)', " FV3 n_split: ", new_n_split, " (was ", state%n_split, ")"
+           print '(A,I2,A,I2,A)', " FV3 q_split: ", new_q_split, " (was ", state%q_split, ")"
+           print '(A,F6.3,A,F6.3,A)', " Acoustic dt: ", target_acoustic_dt, "s (baseline: ", base_acoustic_dt, "s)"
+           print '(A,F6.2,A)', " Advection dt: ", target_advection_dt, "s"
            print *, "===================================="
            
            state%k_split = new_k_split
@@ -4742,7 +4880,7 @@ subroutine echo_fv3_setup()
    call WRITE_PARALLEL ( FV_Atm(1)%flagstruct%d_ext ,format='("FV3 d_ext: ",(F7.5))' )
    call WRITE_PARALLEL ( FV_Atm(1)%flagstruct%nwat ,format='("FV3 nwat: ",(I3))' )
 !  logical :: warm_start = .false.
-!  logical :: inline_q = .true.
+   call WRITE_PARALLEL_L ( FV_Atm(1)%flagstruct%inline_q ,format='("FV3 inline_q: ",(A))' )
 !  logical :: adiabatic = .true.     ! Run without physics (full or idealized).
 ! Grid options:
 !  real(FVPRC) :: shift_fac   =  18.   ! shift west by 180/shift_fac = 10 degrees
@@ -5095,4 +5233,3 @@ subroutine WRITE_PARALLEL_L ( field, format )
 end subroutine WRITE_PARALLEL_L
 
 end module FV_StateMod
-
