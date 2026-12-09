@@ -241,7 +241,6 @@ class GeosDycoreWrapper:
                 timestep=timedelta(seconds=self.dycore_state.bdt),
                 phis=self.dycore_state.phis,
                 state=self.dycore_state,
-                metric_terms=metric_terms,
             )
 
         self._fortran_mem_space = fortran_mem_space
