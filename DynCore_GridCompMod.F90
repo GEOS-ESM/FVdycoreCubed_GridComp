@@ -19,7 +19,7 @@
 
    use ESMF                ! ESMF base class
    use MAPL                ! GEOS base class
-   use GEOS_ConfigMod, only: config_of, CFG_KROK
+
    use m_set_eta,       only: set_eta
 
 ! FV Specific Module
@@ -5283,8 +5283,7 @@ subroutine Run(gc, import, export, clock, rc)
          zle(:,:,k) = zle(:,:,k) - zle(:,:,km+1)
       enddo
 
-                   HGT_SURFACE = 50.0
-   if (config_of(MAPL, 'SFC', km) /= CFG_KROK) HGT_SURFACE =  0.0
+                   HGT_SURFACE = 0.0
    call MAPL_GetResource ( MAPL, HGT_SURFACE, Label="HGT_SURFACE:", DEFAULT=HGT_SURFACE, RC=STATUS)
    VERIFY_(STATUS)
    if ( HGT_SURFACE .gt. 0.0 ) then

@@ -9,7 +9,7 @@ module FV_StateMod
 #if defined( MAPL_MODE )
    use ESMF                ! ESMF base class
    use MAPL                ! MAPL base class
-   use GEOS_ConfigMod, only: jason_on, lugh_on
+   use GEOS_ConfigMod, only: jason_on
 #endif
 
    use MAPL_ConstantsMod, only: MAPL_CP, MAPL_RGAS, MAPL_RVAP, MAPL_GRAV, MAPL_RADIUS, &
@@ -718,8 +718,8 @@ contains
             FV_Atm(1)%flagstruct%hord_vt =  6
             FV_Atm(1)%flagstruct%hord_tm =  6
             FV_Atm(1)%flagstruct%hord_dp = -6
-         else if (lugh_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz) .and. FV_Atm(1)%flagstruct%stretch_fac <= 1.0 .and. FV_Atm(1)%flagstruct%npx <= 720) then
-           ! LUGH: hydrostatic with the KROK advection schemes, unless the grid is stretched or finer than C720
+         else if (FV_Atm(1)%flagstruct%stretch_fac <= 1.0 .and. FV_Atm(1)%flagstruct%npx <= 720) then
+            ! non-JASON (KROK/LUGH): hydrostatic, unless the grid is stretched or finer than C720
             FV_Atm(1)%flagstruct%hydrostatic = .true.
             FV_Atm(1)%flagstruct%hord_mt =  5
             FV_Atm(1)%flagstruct%hord_vt =  6
