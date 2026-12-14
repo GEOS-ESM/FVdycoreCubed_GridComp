@@ -19,6 +19,7 @@
 
    use ESMF                ! ESMF base class
    use MAPL                ! GEOS base class
+   use GEOS_ConfigMod, only: jason_on
 
    use m_set_eta,       only: set_eta
 
@@ -4641,12 +4642,12 @@ subroutine Run(gc, import, export, clock, rc)
       ! anything larger, and NaN, still stops the run below.
       if ( qqq%is_r4 ) then
          if (size(qv)==size(qqq%content_r4)) then
-            where (qqq%content_r4 < 0.0 .and. qqq%content_r4 > -1.0e-10) qqq%content_r4 = 0.0
+            if (.not. jason_on(MAPL, 'DYN', km)) where (qqq%content_r4 < 0.0 .and. qqq%content_r4 > -1.0e-10) qqq%content_r4 = 0.0
             qv = qqq%content_r4
          endif
       else
          if (size(qv)==size(qqq%content)   ) then
-            where (qqq%content < 0.0 .and. qqq%content > -1.0e-10) qqq%content = 0.0
+            if (.not. jason_on(MAPL, 'DYN', km)) where (qqq%content < 0.0 .and. qqq%content > -1.0e-10) qqq%content = 0.0
             qv = qqq%content
          endif
       endif
