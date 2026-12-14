@@ -538,6 +538,7 @@ contains
   ! Vertical remap options
    FV_Atm(1)%flagstruct%remap_option = 0 ! Remap T in LogP
    FV_Atm(1)%flagstruct%gmao_remap = 0   ! (0 for GFDL Schemes) (3 for GMAO Cubic)
+   FV_Atm(1)%flagstruct%jason_tracer = jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)
    FV_Atm(1)%flagstruct%gmao_top_bc = .true.
    FV_Atm(1)%flagstruct%gmao_bot_bc = .true.
    FV_Atm(1)%flagstruct%kord_tm =  9
