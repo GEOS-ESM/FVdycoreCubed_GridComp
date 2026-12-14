@@ -626,6 +626,16 @@ contains
          FV_Atm(1)%flagstruct%tau = 0.0625
          FV_Atm(1)%flagstruct%RF_fast = .true.
       endif
+      if (jason_on(MAPL, 'DYN', FV_Atm(1)%flagstruct%npz)) then
+     ! JASON (v11, L72): original k_split table (the table above is for non-JASON configs)
+         if (FV_Atm(1)%flagstruct%npx >= 360  ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/ 150.0   )
+         if (FV_Atm(1)%flagstruct%npx >= 720  ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0 )
+         if (FV_Atm(1)%flagstruct%npx >= 1120 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  75.0 )
+         if (FV_Atm(1)%flagstruct%npx >= 1440 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  37.5 )
+         if (FV_Atm(1)%flagstruct%npx >= 2880 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  18.75 )
+         if (FV_Atm(1)%flagstruct%npx >= 5760 ) FV_Atm(1)%flagstruct%k_split = CEILING(DT/   9.375 )
+         if (FV_Atm(1)%flagstruct%npx >= 10800) FV_Atm(1)%flagstruct%k_split = CEILING(DT/  4.6875 )
+      endif
       if (FV_Atm(1)%flagstruct%stretch_fac > 1.0) then
      ! Cubed-sphere stretched global grid resolution and DT dependence
      !              based on ideal remapping DT
